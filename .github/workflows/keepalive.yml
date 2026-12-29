@@ -1,0 +1,52 @@
+name: flexstore keep-alive
+
+# Keeps the FlexCommerce Lite app on Render awake. Render's free plan spins an
+# instance down after 15 idle minutes, which breaks Shopify's 5 second webhook
+# timeout and the embedded admin. Nothing here touches the app's code or data.
+#
+# Free on GitHub: scheduled workflows in a public repository use standard
+# runners, which are not billed. Change the first cron below to narrow the
+# window; it is UTC.
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'   # every 10 minutes, all day
+    - cron: '0 3 * * 1'      # Mondays 03:00 UTC, the weekly heartbeat
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  ping:
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '*/10 * * * *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Ping the app now, and again four minutes later
+        run: |
+          URL=https://flexstore-ug0m.onrender.com/
+          check() {
+            code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 75 "$URL" 2>/dev/null || true)
+            echo "$(date -u +%H:%M:%SZ) $URL -> ${code:-no response}"
+            [ "$code" = "200" ]
+          }
+          ok=0
+          check && ok=1
+          sleep 240
+          check && ok=1
+          [ "$ok" = "1" ]
+
+  heartbeat:
+    if: github.event.schedule == '0 3 * * 1'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Record a weekly commit so GitHub keeps the schedule enabled
+        run: |
+          date -u +"%Y-%m-%dT%H:%M:%SZ" > heartbeat.txt
+          git config user.name "flexstore keep-alive"
+          git config user.email "actions@users.noreply.github.com"
+          git add heartbeat.txt
+          git commit -m "heartbeat: $(date -u +%Y-%m-%d)"
+          git push
